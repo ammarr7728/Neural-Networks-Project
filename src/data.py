@@ -151,8 +151,7 @@ def split_data(df, seed=42):
         raise ValueError("No images available for splitting.")
 
     df = df.copy()
-    df["patient_id"] = df["filename"].apply(extract_patient_id)
-
+   
     if df["label"].nunique() != 2:
         raise ValueError("Dataset must contain both classes.")
 
