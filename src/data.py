@@ -142,20 +142,23 @@ def clean_data(df):
 
 def extract_patient_id(filename):
     """
-    Extract patient ID from common chest X-ray filename patterns.
+    Extract and normalize patient IDs.
     """
-
     match = re.search(
         r"(person\d+|(?:NORMAL2-)?IM-\d+)",
         filename,
         re.IGNORECASE
     )
 
-    if match:
-        return match.group(1).lower()
+    if not match:
+        raise ValueError(
+            f"Cannot extract patient ID: {filename}"
+        )
 
-    # Fallback: use filename without extension.
-    return os.path.splitext(filename)[0]
+    patient_id = match.group(1).lower()
+    patient_id = re.sub(r"^normal2-", "", patient_id)
+
+    return patient_id
 
 
 def split_data(df, seed=42):
