@@ -1,6 +1,5 @@
 
 import os
-import re
 import hashlib
 import numpy as np
 import pandas as pd
@@ -19,7 +18,7 @@ CLASSES = {
 
 def load_records(dataset_path, manifest_path):
     """
-    Load images using the verified patient manifest.
+    Load images and patient IDs from the verified manifest.
     """
 
     df = pd.read_csv(manifest_path)
@@ -54,6 +53,11 @@ def load_records(dataset_path, manifest_path):
     if df["label"].isna().any():
         raise ValueError("Unknown class found in manifest.")
 
+    df["label"] = df["label"].astype(int)
+
+    if df["hash"].duplicated().any():
+        raise ValueError("Duplicate hashes found in manifest.")
+
     print("Loaded images:", len(df))
     print("Unique patients:", df["patient_id"].nunique())
 
@@ -62,8 +66,7 @@ def load_records(dataset_path, manifest_path):
 
 def clean_data(df):
     """
-    Remove unreadable images and exact duplicate files.
-    Test split has priority when duplicates exist.
+    Verify image readability and hashes.
     """
 
     valid_records = []
@@ -75,87 +78,51 @@ def clean_data(df):
                 img.verify()
 
             with open(row["path"], "rb") as file:
-                file_hash = hashlib.sha256(file.read()).hexdigest()
+                file_hash = hashlib.sha256(
+                    file.read()
+                ).hexdigest()
 
-            record = row.to_dict()
-            record["hash"] = file_hash
+            if file_hash != row["hash"]:
+                raise ValueError(
+                    f"Hash mismatch: {row['filename']}"
+                )
 
-            valid_records.append(record)
+            valid_records.append(row.to_dict())
 
-        except Exception:
-            print(f"Bad image removed: {row['path']}")
+        except Exception as error:
+            raise ValueError(
+                f"Image verification failed: {row['path']}"
+            ) from error
 
     clean = pd.DataFrame(valid_records)
 
     if clean.empty:
-        raise ValueError("No valid images remain after cleaning.")
+        raise ValueError("No valid images remain.")
 
-    # Check that identical files do not have different labels.
-    label_counts = clean.groupby("hash")["label"].nunique()
-
-    conflicting_hashes = label_counts[label_counts > 1]
-
-    if not conflicting_hashes.empty:
-        raise ValueError(
-            "Identical image files were assigned different labels."
-        )
-
-    # Test has priority, followed by validation, then train.
-    priority = {
-        "test": 0,
-        "val": 1,
-        "train": 2
-    }
-
-    clean["priority"] = clean["split"].map(priority)
-
-    clean = clean.sort_values("priority")
-
-    clean = clean.drop_duplicates(
-        subset="hash",
-        keep="first"
-    )
-
-    clean = clean.drop(columns=["priority"])
+    if clean["hash"].duplicated().any():
+        raise ValueError("Duplicate images found.")
 
     return clean.reset_index(drop=True)
 
 
-def extract_patient_id(filename):
-    """
-    Extract and normalize patient IDs.
-    """
-    match = re.search(
-        r"(person\d+|(?:NORMAL2-)?IM-\d+)",
-        filename,
-        re.IGNORECASE
-    )
-
-    if not match:
-        raise ValueError(
-            f"Cannot extract patient ID: {filename}"
-        )
-
-    patient_id = match.group(1).lower()
-    patient_id = re.sub(r"^normal2-", "", patient_id)
-
-    return patient_id
-
-
 def split_data(df, seed=42):
     """
-    Rebuild train/validation/test using patient-level splitting.
-    Approximate proportions: 80/10/10.
+    Patient-level split:
+    approximately 80% train, 10% validation, 10% test.
     """
+
     if df.empty:
         raise ValueError("No images available for splitting.")
 
     df = df.copy()
-   
+
+    if df["patient_id"].isna().any():
+        raise ValueError("Missing patient IDs.")
+
     if df["label"].nunique() != 2:
         raise ValueError("Dataset must contain both classes.")
 
-    # Reserve approximately 10% for testing.
+    # First split: reserve approximately 10% for testing.
     test_splitter = StratifiedGroupKFold(
         n_splits=10,
         shuffle=True,
@@ -164,14 +131,16 @@ def split_data(df, seed=42):
 
     train_val_idx, test_idx = next(
         test_splitter.split(
-            df, df["label"], groups=df["patient_id"]
+            df,
+            df["label"],
+            groups=df["patient_id"]
         )
     )
 
     train_val_df = df.iloc[train_val_idx].copy()
     test_df = df.iloc[test_idx].copy()
 
-    # Split remaining data into train and validation.
+    # Second split: reserve approximately 10% for validation.
     val_splitter = StratifiedGroupKFold(
         n_splits=9,
         shuffle=True,
@@ -189,36 +158,52 @@ def split_data(df, seed=42):
     train_df = train_val_df.iloc[train_idx].copy()
     val_df = train_val_df.iloc[val_idx].copy()
 
-    # Check patient separation.
+    # Verify patient separation.
     train_patients = set(train_df["patient_id"])
     val_patients = set(val_df["patient_id"])
     test_patients = set(test_df["patient_id"])
 
-    assert not train_patients & val_patients, "Patient leakage: train/val"
-    assert not train_patients & test_patients, "Patient leakage: train/test"
-    assert not val_patients & test_patients, "Patient leakage: val/test"
+    assert not train_patients & val_patients
+    assert not train_patients & test_patients
+    assert not val_patients & test_patients
 
-    # Check duplicate-image separation.
+    # Verify image separation.
     train_hashes = set(train_df["hash"])
     val_hashes = set(val_df["hash"])
     test_hashes = set(test_df["hash"])
 
-    assert not train_hashes & val_hashes, "Duplicate images: train/val"
-    assert not train_hashes & test_hashes, "Duplicate images: train/test"
-    assert not val_hashes & test_hashes, "Duplicate images: val/test"
+    assert not train_hashes & val_hashes
+    assert not train_hashes & test_hashes
+    assert not val_hashes & test_hashes
 
+    # Verify both classes exist in every split.
     for name, split_df in [
         ("train", train_df),
         ("validation", val_df),
         ("test", test_df)
     ]:
         if split_df["label"].nunique() != 2:
-            raise ValueError(f"{name} does not contain both classes.")
+            raise ValueError(
+                f"{name} does not contain both classes."
+            )
 
     total = len(df)
-    print(f"Train: {len(train_df)} ({len(train_df)/total:.1%})")
-    print(f"Validation: {len(val_df)} ({len(val_df)/total:.1%})")
-    print(f"Test: {len(test_df)} ({len(test_df)/total:.1%})")
+
+    for name, split_df in [
+        ("Train", train_df),
+        ("Validation", val_df),
+        ("Test", test_df)
+    ]:
+        print(
+            f"{name}: {len(split_df)} "
+            f"({len(split_df) / total:.1%})"
+        )
+
+        print(
+            split_df["class_name"].value_counts().to_dict()
+        )
+
+    print("Unique patients:", df["patient_id"].nunique())
     print("Patient separation: PASSED")
     print("Duplicate separation: PASSED")
 
@@ -250,14 +235,15 @@ def get_class_weights(train_df):
 
 def preprocess_image(image_path, image_size=224):
     """
-    Read image, convert to grayscale, resize and normalize.
+    Convert image to grayscale, resize and normalize.
     Output shape: (224, 224, 1)
     """
 
     image = Image.open(image_path).convert("L")
 
     image = image.resize(
-        (image_size, image_size)
+        (image_size, image_size),
+        Image.Resampling.LANCZOS
     )
 
     image = np.array(
@@ -277,7 +263,7 @@ def preprocess_image(image_path, image_size=224):
 
 def process_split(df, image_size=224):
     """
-    Convert a dataframe split into image and label arrays.
+    Convert dataframe into image and label arrays.
     """
 
     images = []
@@ -301,8 +287,7 @@ def process_split(df, image_size=224):
 
 def build_augmentation():
     """
-    Data augmentation layers.
-    Applied only to training data.
+    Augmentation applied only to training data.
     """
 
     return tf.keras.Sequential([
@@ -322,8 +307,7 @@ def make_dataset(
     batch_size=32
 ):
     """
-    Create a TensorFlow dataset.
-    Augmentation is applied only during training.
+    Create TensorFlow dataset.
     """
 
     dataset = tf.data.Dataset.from_tensor_slices(
@@ -362,43 +346,84 @@ def make_dataset(
 
 def load_datasets(config):
     """
-    Load, clean, split and preprocess the dataset.
+    Load, verify, split and preprocess the dataset.
     """
-    dataset_path = config["paths"]["dataset_dir"]
-    image_size = config["dataset"].get("image_size", 224)
-    batch_size = config["training"].get("batch_size", 32)
-    seed = config["training"].get("seed", 42)
 
+    dataset_path = "/content/chest_xray_clean/all"
+
+    manifest_path = (
+        "/content/drive/MyDrive/Chest_XRay_Week10/"
+        "patient_manifest.csv"
+    )
+
+    image_size = config["dataset"].get(
+        "image_size", 224
+    )
+
+    batch_size = config["training"].get(
+        "batch_size", 32
+    )
+
+    seed = config["training"].get(
+        "seed", 42
+    )
+
+    # Load and verify images.
+    df = load_records(
+        dataset_path,
+        manifest_path
+    )
+
+    df = clean_data(df)
+
+    # Patient-level splitting.
     train_df, val_df, test_df = split_data(
-        clean_data(load_records(dataset_path)),
+        df,
         seed=seed
     )
 
-    X_train, y_train = process_split(train_df, image_size)
-    X_val, y_val = process_split(val_df, image_size)
-    X_test, y_test = process_split(test_df, image_size)
+    # Preprocessing.
+    X_train, y_train = process_split(
+        train_df, image_size
+    )
 
+    X_val, y_val = process_split(
+        val_df, image_size
+    )
+
+    X_test, y_test = process_split(
+        test_df, image_size
+    )
+
+    # Class weights from training data only.
     class_weights = get_class_weights(train_df)
 
+    # TensorFlow datasets.
     train_ds = make_dataset(
-        X_train, y_train,
-        training=True, augment=True,
+        X_train,
+        y_train,
+        training=True,
+        augment=True,
         batch_size=batch_size
     )
 
     val_ds = make_dataset(
-        X_val, y_val,
-        training=False, augment=False,
+        X_val,
+        y_val,
+        training=False,
+        augment=False,
         batch_size=batch_size
     )
 
     test_ds = make_dataset(
-        X_test, y_test,
-        training=False, augment=False,
+        X_test,
+        y_test,
+        training=False,
+        augment=False,
         batch_size=batch_size
     )
 
-    # Save split information.
+    # Save split manifest.
     split_manifest = pd.concat([
         train_df.assign(final_split="train"),
         val_df.assign(final_split="validation"),
@@ -406,16 +431,28 @@ def load_datasets(config):
     ], ignore_index=True)
 
     experiment_dir = config["paths"]["experiment_dir"]
-    os.makedirs(experiment_dir, exist_ok=True)
 
-    manifest_path = os.path.join(
+    os.makedirs(
+        experiment_dir,
+        exist_ok=True
+    )
+
+    manifest_output = os.path.join(
         experiment_dir,
         f"split_manifest_seed_{seed}.csv"
     )
 
-    split_manifest.to_csv(manifest_path, index=False)
+    split_manifest.to_csv(
+        manifest_output,
+        index=False
+    )
 
     print("Class weights:", class_weights)
-    print("Split manifest saved:", manifest_path)
+    print("Split manifest saved:", manifest_output)
 
-    return train_ds, val_ds, test_ds, class_weights
+    return (
+        train_ds,
+        val_ds,
+        test_ds,
+        class_weights
+    )
