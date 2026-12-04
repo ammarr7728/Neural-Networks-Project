@@ -163,84 +163,84 @@ def extract_patient_id(filename):
 
 def split_data(df, seed=42):
     """
-    Keep the original test split.
-    Split train + validation using patient-level grouping.
+    Rebuild train/validation/test using patient-level splitting.
+    Approximate proportions: 80/10/10.
     """
+    if df.empty:
+        raise ValueError("No images available for splitting.")
 
-    test_df = df[df["split"] == "test"].copy()
+    df = df.copy()
+    df["patient_id"] = df["filename"].apply(extract_patient_id)
 
-    dev_df = df[df["split"].isin(["train", "val"])].copy()
+    if df["label"].nunique() != 2:
+        raise ValueError("Dataset must contain both classes.")
 
-    if dev_df.empty:
-        raise ValueError("No training/validation data found.")
-
-    dev_df["patient_id"] = dev_df["filename"].apply(
-        extract_patient_id
-    )
-
-    test_df["patient_id"] = test_df["filename"].apply(
-        extract_patient_id
-    )
-
-    if dev_df["label"].nunique() < 2:
-        raise ValueError(
-            "Training/validation data must contain both classes."
-        )
-
-    splitter = StratifiedGroupKFold(
-        n_splits=5,
+    # Reserve approximately 10% for testing.
+    test_splitter = StratifiedGroupKFold(
+        n_splits=10,
         shuffle=True,
         random_state=seed
     )
 
-    train_indices, val_indices = next(
-        splitter.split(
-            dev_df,
-            dev_df["label"],
-            groups=dev_df["patient_id"]
+    train_val_idx, test_idx = next(
+        test_splitter.split(
+            df, df["label"], groups=df["patient_id"]
         )
     )
 
-    train_df = dev_df.iloc[train_indices].copy()
-    val_df = dev_df.iloc[val_indices].copy()
+    train_val_df = df.iloc[train_val_idx].copy()
+    test_df = df.iloc[test_idx].copy()
 
-    # Check patient leakage between train and validation.
+    # Split remaining data into train and validation.
+    val_splitter = StratifiedGroupKFold(
+        n_splits=9,
+        shuffle=True,
+        random_state=seed
+    )
+
+    train_idx, val_idx = next(
+        val_splitter.split(
+            train_val_df,
+            train_val_df["label"],
+            groups=train_val_df["patient_id"]
+        )
+    )
+
+    train_df = train_val_df.iloc[train_idx].copy()
+    val_df = train_val_df.iloc[val_idx].copy()
+
+    # Check patient separation.
     train_patients = set(train_df["patient_id"])
     val_patients = set(val_df["patient_id"])
+    test_patients = set(test_df["patient_id"])
 
-    if train_patients.intersection(val_patients):
-        raise ValueError(
-            "Patient leakage detected between train and validation."
-        )
+    assert not train_patients & val_patients, "Patient leakage: train/val"
+    assert not train_patients & test_patients, "Patient leakage: train/test"
+    assert not val_patients & test_patients, "Patient leakage: val/test"
 
-    # Check exact file-hash leakage across all splits.
+    # Check duplicate-image separation.
     train_hashes = set(train_df["hash"])
     val_hashes = set(val_df["hash"])
     test_hashes = set(test_df["hash"])
 
-    if train_hashes.intersection(val_hashes):
-        raise ValueError("Duplicate images found in train and validation.")
+    assert not train_hashes & val_hashes, "Duplicate images: train/val"
+    assert not train_hashes & test_hashes, "Duplicate images: train/test"
+    assert not val_hashes & test_hashes, "Duplicate images: val/test"
 
-    if train_hashes.intersection(test_hashes):
-        raise ValueError("Duplicate images found in train and test.")
+    for name, split_df in [
+        ("train", train_df),
+        ("validation", val_df),
+        ("test", test_df)
+    ]:
+        if split_df["label"].nunique() != 2:
+            raise ValueError(f"{name} does not contain both classes.")
 
-    if val_hashes.intersection(test_hashes):
-        raise ValueError("Duplicate images found in validation and test.")
-
-    # Report patient IDs shared with test for manual review.
-    shared_test_patients = (
-        train_patients.union(val_patients)
-    ).intersection(set(test_df["patient_id"]))
-
-    if shared_test_patients:
-        print(
-            "WARNING: Patient IDs shared with test:",
-            len(shared_test_patients)
-        )
-
-    print("Train images:", len(train_df))
-    print("Validation images:", len(val_df))
-    print("Test images:", len(test_df))
+    total = len(df)
+    print(f"Train: {len(train_df)} ({len(train_df)/total:.1%})")
+    print(f"Validation: {len(val_df)} ({len(val_df)/total:.1%})")
+    print(f"Test: {len(test_df)} ({len(test_df)/total:.1%})")
+    print("Patient separation: PASSED")
+    print("Duplicate separation: PASSED")
 
     return (
         train_df.reset_index(drop=True),
@@ -383,56 +383,59 @@ def make_dataset(
 def load_datasets(config):
     """
     Load, clean, split and preprocess the dataset.
-    Returns train and validation TensorFlow datasets.
     """
-
     dataset_path = config["paths"]["dataset_dir"]
-
-    image_size = config["dataset"].get(
-        "image_size", 224
-    )
-
-    batch_size = config["training"].get(
-        "batch_size", 32
-    )
-
-    seed = config["training"].get(
-        "seed", 42
-    )
+    image_size = config["dataset"].get("image_size", 224)
+    batch_size = config["training"].get("batch_size", 32)
+    seed = config["training"].get("seed", 42)
 
     train_df, val_df, test_df = split_data(
-        clean_data(
-            load_records(dataset_path)
-        ),
+        clean_data(load_records(dataset_path)),
         seed=seed
     )
 
-    X_train, y_train = process_split(
-        train_df, image_size
-    )
-
-    X_val, y_val = process_split(
-        val_df, image_size
-    )
+    X_train, y_train = process_split(train_df, image_size)
+    X_val, y_val = process_split(val_df, image_size)
+    X_test, y_test = process_split(test_df, image_size)
 
     class_weights = get_class_weights(train_df)
 
     train_ds = make_dataset(
-        X_train,
-        y_train,
-        training=True,
-        augment=True,
+        X_train, y_train,
+        training=True, augment=True,
         batch_size=batch_size
     )
 
     val_ds = make_dataset(
-        X_val,
-        y_val,
-        training=False,
-        augment=False,
+        X_val, y_val,
+        training=False, augment=False,
         batch_size=batch_size
     )
 
-    print("Class weights:", class_weights)
+    test_ds = make_dataset(
+        X_test, y_test,
+        training=False, augment=False,
+        batch_size=batch_size
+    )
 
-    return train_ds, val_ds, class_weights
+    # Save split information.
+    split_manifest = pd.concat([
+        train_df.assign(final_split="train"),
+        val_df.assign(final_split="validation"),
+        test_df.assign(final_split="test")
+    ], ignore_index=True)
+
+    experiment_dir = config["paths"]["experiment_dir"]
+    os.makedirs(experiment_dir, exist_ok=True)
+
+    manifest_path = os.path.join(
+        experiment_dir,
+        f"split_manifest_seed_{seed}.csv"
+    )
+
+    split_manifest.to_csv(manifest_path, index=False)
+
+    print("Class weights:", class_weights)
+    print("Split manifest saved:", manifest_path)
+
+    return train_ds, val_ds, test_ds, class_weights
