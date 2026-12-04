@@ -17,64 +17,45 @@ CLASSES = {
 }
 
 
-def load_records(dataset_path):
+def load_records(dataset_path, manifest_path):
     """
-    Load image paths and labels from train, val, and test folders.
-    Expected structure:
-        dataset_path/
-            train/
-                NORMAL/
-                PNEUMONIA/
-            val/
-                NORMAL/
-                PNEUMONIA/
-            test/
-                NORMAL/
-                PNEUMONIA/
+    Load images using the verified patient manifest.
     """
 
-    records = []
+    df = pd.read_csv(manifest_path)
 
-    split_names = {
-        "train": "train",
-        "val": "val",
-        "validation": "val",
-        "test": "test"
-    }
+    required_columns = [
+        "filename", "label", "hash", "patient_id"
+    ]
 
-    for folder_name, split_name in split_names.items():
+    if df[required_columns].isna().any().any():
+        raise ValueError("Manifest contains missing values.")
 
-        split_path = os.path.join(dataset_path, folder_name)
+    df["path"] = df.apply(
+        lambda row: os.path.join(
+            dataset_path,
+            row["label"],
+            row["filename"]
+        ),
+        axis=1
+    )
 
-        if not os.path.isdir(split_path):
-            continue
+    missing = df[~df["path"].apply(os.path.isfile)]
 
-        for class_name, label in CLASSES.items():
-
-            class_path = os.path.join(split_path, class_name)
-
-            if not os.path.isdir(class_path):
-                continue
-
-            for filename in os.listdir(class_path):
-
-                file_path = os.path.join(class_path, filename)
-
-                if os.path.isfile(file_path):
-                    records.append({
-                        "path": file_path,
-                        "label": label,
-                        "class_name": class_name,
-                        "split": split_name,
-                        "filename": filename
-                    })
-
-    df = pd.DataFrame(records)
-
-    if df.empty:
-        raise ValueError(
-            f"No images found in dataset directory: {dataset_path}"
+    if not missing.empty:
+        raise FileNotFoundError(
+            f"{len(missing)} images are missing."
         )
+
+    df["class_name"] = df["label"]
+    df["label"] = df["label"].map(CLASSES)
+    df["split"] = "all"
+
+    if df["label"].isna().any():
+        raise ValueError("Unknown class found in manifest.")
+
+    print("Loaded images:", len(df))
+    print("Unique patients:", df["patient_id"].nunique())
 
     return df
 
