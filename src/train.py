@@ -38,8 +38,7 @@ def train(config_path):
     experiment_dir.mkdir(parents=True, exist_ok=True)
 
     # Load datasets and class weights
-    train_ds, val_ds, class_weights = load_datasets(config)
-
+    train_ds, val_ds, test_ds, class_weights = load_datasets(config)
     # Build model
     model = build_model(config)
 
