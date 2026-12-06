@@ -18,17 +18,7 @@ CLASSES = {
 
 
 
-from pathlib import Path
-
-file_path = Path("src/data.py")
-content = file_path.read_text()
-
-new_function = '''
 def load_records(dataset_path, manifest_path):
-    """
-    Load images and patient IDs using the saved patient-level split.
-    """
-
     df = pd.read_csv(manifest_path)
 
     required_columns = [
@@ -38,11 +28,22 @@ def load_records(dataset_path, manifest_path):
     if df[required_columns].isna().any().any():
         raise ValueError("Manifest contains missing values.")
 
+    # Convert numeric labels to class names if necessary
+    label_names = {0: "NORMAL", 1: "PNEUMONIA"}
+
+    if pd.api.types.is_numeric_dtype(df["label"]):
+        df["class_name"] = df["label"].map(label_names)
+    else:
+        df["class_name"] = df["label"].astype(str)
+
+    if df["class_name"].isna().any():
+        raise ValueError("Unknown class found in manifest.")
+
     df["path"] = df.apply(
         lambda row: os.path.join(
             dataset_path,
-            row["label"],
-            row["filename"]
+            row["class_name"],
+            str(row["filename"])
         ),
         axis=1
     )
@@ -54,39 +55,25 @@ def load_records(dataset_path, manifest_path):
             f"{len(missing)} images are missing."
         )
 
-    df["class_name"] = df["label"]
-    df["label"] = df["label"].map(CLASSES)
+    df["label"] = df["class_name"].map(CLASSES)
     df["split"] = df["final_split"]
 
     if df["label"].isna().any():
-        raise ValueError("Unknown class found in manifest.")
+        raise ValueError("Unknown class found.")
 
     if not df["split"].isin(["train", "validation", "test"]).all():
-        raise ValueError("Invalid split found in manifest.")
+        raise ValueError("Invalid split found.")
 
     df["label"] = df["label"].astype(int)
 
     if df["hash"].duplicated().any():
-        raise ValueError("Duplicate hashes found in manifest.")
+        raise ValueError("Duplicate hashes found.")
 
     print("Loaded images:", len(df))
     print("Split distribution:")
     print(df["split"].value_counts())
 
     return df
-'''
-
-marker = "def load_records(dataset_path, manifest_path):"
-if marker not in content:
-    raise ValueError("Could not find load_records function.")
-
-start = content.index(marker)
-end = content.index("\ndef ", start + len(marker))
-
-content = content[:start] + new_function.strip() + "\n\n" + content[end:]
-file_path.write_text(content)
-
-print("load_records updated successfully!")
 
 
 def clean_data(df):
