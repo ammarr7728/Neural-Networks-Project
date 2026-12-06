@@ -374,9 +374,10 @@ def make_dataset(
 
 
 
+
 def load_datasets(config):
     """
-    Load, verify and preprocess data using the saved patient-level split.
+    Load, verify and preprocess using the saved patient-level split.
     """
 
     dataset_path = "/content/chest_xray_clean/all"
@@ -386,38 +387,36 @@ def load_datasets(config):
         "experiments/split_manifest_seed_42.csv"
     )
 
-    image_size = config["dataset"].get(
-        "image_size", 224
-    )
+    image_size = config["dataset"].get("image_size", 224)
+    batch_size = config["training"].get("batch_size", 32)
 
-    batch_size = config["training"].get(
-        "batch_size", 32
-    )
-
-    # Load records using the saved manifest.
-    df = load_records(
-        dataset_path,
-        manifest_path
-    )
-
-    # Verify image readability and hashes.
+    # Load saved manifest
+    df = load_records(dataset_path, manifest_path)
     df = clean_data(df)
 
-    # Use the existing split without creating a new one.
+    # Use the saved split
     train_df = df[df["split"] == "train"].copy()
     val_df = df[df["split"] == "validation"].copy()
     test_df = df[df["split"] == "test"].copy()
 
-    if len(train_df) != 4639:
-        raise ValueError("Unexpected training split size.")
+    expected_sizes = {
+        "train": 4639,
+        "validation": 599,
+        "test": 586
+    }
 
-    if len(val_df) != 599:
-        raise ValueError("Unexpected validation split size.")
+    actual_sizes = {
+        "train": len(train_df),
+        "validation": len(val_df),
+        "test": len(test_df)
+    }
 
-    if len(test_df) != 586:
-        raise ValueError("Unexpected test split size.")
+    if actual_sizes != expected_sizes:
+        raise ValueError(
+            f"Unexpected split sizes: {actual_sizes}"
+        )
 
-    # Verify patient separation.
+    # Verify patient separation
     train_patients = set(train_df["patient_id"])
     val_patients = set(val_df["patient_id"])
     test_patients = set(test_df["patient_id"])
@@ -427,43 +426,33 @@ def load_datasets(config):
     assert not val_patients & test_patients
 
     print("Patient separation: PASSED")
+    print("Using saved split:", actual_sizes)
 
-    # Preprocessing.
-    X_train, y_train = process_split(
-        train_df, image_size
-    )
+    # Preprocessing
+    X_train, y_train = process_split(train_df, image_size)
+    X_val, y_val = process_split(val_df, image_size)
+    X_test, y_test = process_split(test_df, image_size)
 
-    X_val, y_val = process_split(
-        val_df, image_size
-    )
-
-    X_test, y_test = process_split(
-        test_df, image_size
-    )
-
-    # Class weights from training data only.
+    # Class weights from training only
     class_weights = get_class_weights(train_df)
 
-    # TensorFlow datasets.
+    # TensorFlow datasets
     train_ds = make_dataset(
-        X_train,
-        y_train,
+        X_train, y_train,
         training=True,
         augment=True,
         batch_size=batch_size
     )
 
     val_ds = make_dataset(
-        X_val,
-        y_val,
+        X_val, y_val,
         training=False,
         augment=False,
         batch_size=batch_size
     )
 
     test_ds = make_dataset(
-        X_test,
-        y_test,
+        X_test, y_test,
         training=False,
         augment=False,
         batch_size=batch_size
@@ -472,14 +461,7 @@ def load_datasets(config):
     print("Train shape:", X_train.shape)
     print("Validation shape:", X_val.shape)
     print("Test shape:", X_test.shape)
-
     print("Class weights:", class_weights)
-    print("Saved patient-level split used successfully.")
 
-    return (
-        train_ds,
-        val_ds,
-        test_ds,
-        class_weights
-    )
+    return train_ds, val_ds, test_ds, class_weights
 
