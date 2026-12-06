@@ -19,6 +19,7 @@ CLASSES = {
 
 
 def load_records(dataset_path, manifest_path):
+
     df = pd.read_csv(manifest_path)
 
     required_columns = [
@@ -28,17 +29,18 @@ def load_records(dataset_path, manifest_path):
     if df[required_columns].isna().any().any():
         raise ValueError("Manifest contains missing values.")
 
-    # Convert numeric labels to class names if necessary
-    label_names = {0: "NORMAL", 1: "PNEUMONIA"}
+    # Convert numeric labels to class names
+    label_names = {
+        0: "NORMAL",
+        1: "PNEUMONIA"
+    }
 
-    if pd.api.types.is_numeric_dtype(df["label"]):
-        df["class_name"] = df["label"].map(label_names)
-    else:
-        df["class_name"] = df["label"].astype(str)
+    df["class_name"] = df["label"].map(label_names)
 
     if df["class_name"].isna().any():
-        raise ValueError("Unknown class found in manifest.")
+        raise ValueError("Unknown class found.")
 
+    # Build image paths
     df["path"] = df.apply(
         lambda row: os.path.join(
             dataset_path,
@@ -55,22 +57,16 @@ def load_records(dataset_path, manifest_path):
             f"{len(missing)} images are missing."
         )
 
-    df["label"] = df["class_name"].map(CLASSES)
+    df["label"] = df["class_name"].map(CLASSES).astype(int)
     df["split"] = df["final_split"]
-
-    if df["label"].isna().any():
-        raise ValueError("Unknown class found.")
 
     if not df["split"].isin(["train", "validation", "test"]).all():
         raise ValueError("Invalid split found.")
-
-    df["label"] = df["label"].astype(int)
 
     if df["hash"].duplicated().any():
         raise ValueError("Duplicate hashes found.")
 
     print("Loaded images:", len(df))
-    print("Split distribution:")
     print(df["split"].value_counts())
 
     return df
