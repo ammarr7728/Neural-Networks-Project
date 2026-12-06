@@ -18,16 +18,21 @@ CLASSES = {
 
 
 
+from pathlib import Path
+
+file_path = Path("src/data.py")
+content = file_path.read_text()
+
+new_function = '''
 def load_records(dataset_path, manifest_path):
     """
-    Load images and patient IDs from the verified split manifest.
+    Load images and patient IDs using the saved patient-level split.
     """
 
     df = pd.read_csv(manifest_path)
 
     required_columns = [
-        "filename", "label", "hash",
-        "patient_id", "final_split"
+        "filename", "label", "hash", "patient_id", "final_split"
     ]
 
     if df[required_columns].isna().any().any():
@@ -56,10 +61,8 @@ def load_records(dataset_path, manifest_path):
     if df["label"].isna().any():
         raise ValueError("Unknown class found in manifest.")
 
-    if not df["split"].isin(
-        ["train", "validation", "test"]
-    ).all():
-        raise ValueError("Invalid split names in manifest.")
+    if not df["split"].isin(["train", "validation", "test"]).all():
+        raise ValueError("Invalid split found in manifest.")
 
     df["label"] = df["label"].astype(int)
 
@@ -67,12 +70,23 @@ def load_records(dataset_path, manifest_path):
         raise ValueError("Duplicate hashes found in manifest.")
 
     print("Loaded images:", len(df))
-    print("Unique patients:", df["patient_id"].nunique())
     print("Split distribution:")
     print(df["split"].value_counts())
 
     return df
+'''
 
+marker = "def load_records(dataset_path, manifest_path):"
+if marker not in content:
+    raise ValueError("Could not find load_records function.")
+
+start = content.index(marker)
+end = content.index("\ndef ", start + len(marker))
+
+content = content[:start] + new_function.strip() + "\n\n" + content[end:]
+file_path.write_text(content)
+
+print("load_records updated successfully!")
 
 
 def clean_data(df):
