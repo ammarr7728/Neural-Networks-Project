@@ -1,0 +1,14 @@
+{
+  "study": "ablation_activation",
+  "overrides": {
+    "variant": "B"
+  },
+  "sweep": {
+    "factor": "activation",
+    "values": [
+      "relu",
+      "tanh",
+      "sigmoid"
+    ]
+  }
+}

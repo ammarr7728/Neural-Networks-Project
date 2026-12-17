@@ -1,0 +1,14 @@
+{
+  "study": "ablation_units",
+  "overrides": {
+    "variant": "B"
+  },
+  "sweep": {
+    "factor": "units",
+    "values": [
+      64,
+      256,
+      512
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "study": "ablation_batchnorm",
+  "overrides": {
+    "variant": "B"
+  },
+  "sweep": {
+    "factor": "use_batchnorm",
+    "values": [
+      false,
+      true
+    ]
+  }
+}

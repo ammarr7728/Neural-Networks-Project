@@ -1,0 +1,13 @@
+{
+  "study": "ablation_dropout",
+  "overrides": {
+    "variant": "B"
+  },
+  "sweep": {
+    "factor": "dropout",
+    "values": [
+      0.0,
+      0.5
+    ]
+  }
+}

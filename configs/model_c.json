@@ -1,0 +1,6 @@
+{
+  "study": "model_c",
+  "overrides": {
+    "variant": "C"
+  }
+}

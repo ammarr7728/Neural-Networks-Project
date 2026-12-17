@@ -1,0 +1,19 @@
+{
+  "variant": "B",
+  "backbone": "vgg16",
+  "lr": 0.001,
+  "lr_finetune": 1e-05,
+  "batch_size": 32,
+  "optimizer": "adam",
+  "dropout": 0.5,
+  "activation": "relu",
+  "units": 256,
+  "use_batchnorm": false,
+  "initializer": "he_normal",
+  "augment": true,
+  "use_class_weights": true,
+  "epochs": 15,
+  "epochs_finetune": 10,
+  "patience": 3,
+  "seed": 42
+}

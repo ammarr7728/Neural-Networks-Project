@@ -1,0 +1,9 @@
+{
+  "min_recall_pneumonia": 0.95,
+  "min_recall_normal": 0.5,
+  "rank_by": [
+    "val_macro_f1",
+    "val_auc"
+  ],
+  "note": "PROPOSAL: agree with the Tech Lead. Screening task: miss at most 5% of pneumonia, then rank by macro-F1 (AUC breaks ties). Validation columns only."
+}

@@ -1,0 +1,13 @@
+{
+  "study": "ablation_backbone",
+  "overrides": {
+    "variant": "B"
+  },
+  "sweep": {
+    "factor": "backbone",
+    "values": [
+      "vgg16",
+      "resnet50"
+    ]
+  }
+}

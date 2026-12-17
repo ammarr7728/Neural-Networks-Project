@@ -1,0 +1,13 @@
+{
+  "study": "ablation_initializer",
+  "overrides": {
+    "variant": "B"
+  },
+  "sweep": {
+    "factor": "initializer",
+    "values": [
+      "he_normal",
+      "glorot_uniform"
+    ]
+  }
+}
