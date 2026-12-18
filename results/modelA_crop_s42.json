@@ -1,0 +1,58 @@
+{
+  "run_id": "modelA_crop_s42",
+  "hyperparameters": {
+    "epochs": 30,
+    "batch": 32,
+    "lr": 0.001,
+    "optimizer": "adam",
+    "dropout": 0.5,
+    "patience": 5,
+    "seed": 42,
+    "augment": false,
+    "no_class_weights": false,
+    "eval_test": true,
+    "save": true,
+    "run_id": "modelA_crop_s42",
+    "author": "baseline_engineer"
+  },
+  "params": 100993,
+  "train_time_s": 2109.9468710422516,
+  "epochs_run": 11,
+  "best_epoch": 6,
+  "class_weights": {
+    "0": 1.9306282722513088,
+    "1": 0.6747483989021043
+  },
+  "val": {
+    "threshold": 0.5,
+    "accuracy": 0.8745198463508322,
+    "macro_f1": 0.8519391181887119,
+    "auc": 0.9451769011098,
+    "recall_pneumonia": 0.853195164075993,
+    "precision_pneumonia": 0.9743589743589743,
+    "f1_pneumonia": 0.9097605893186004,
+    "recall_normal": 0.9356435643564357,
+    "precision_normal": 0.6897810218978102,
+    "f1_normal": 0.7941176470588235,
+    "tn": 189,
+    "fp": 13,
+    "fn": 85,
+    "tp": 494
+  },
+  "test": {
+    "threshold": 0.5,
+    "accuracy": 0.782051282051282,
+    "macro_f1": 0.7511144479376848,
+    "auc": 0.8667981591058516,
+    "recall_pneumonia": 0.9076923076923077,
+    "precision_pneumonia": 0.7797356828193832,
+    "f1_pneumonia": 0.8388625592417062,
+    "recall_normal": 0.5726495726495726,
+    "precision_normal": 0.788235294117647,
+    "f1_normal": 0.6633663366336634,
+    "tn": 134,
+    "fp": 100,
+    "fn": 36,
+    "tp": 354
+  }
+}

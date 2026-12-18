@@ -1,60 +1,111 @@
-"""Trivial and simple learned baselines, plus the shared binary-metrics function."""
+"""Baselines for chest X-ray pneumonia detection (Role 3: Baseline & Analysis Engineer).
+
+1. Trivial baseline  : always predict the majority class of the TRAIN set.
+2. Learned baselines : (a) logistic regression on 32x32 pixels,
+                       (b) single-hidden-layer MLP (Keras) on 64x64 pixels.
+
+Scalers are fitted on TRAIN only. Models are selected/reported on VALIDATION; the
+test set is touched only when --eval-test is passed (once, at the very end).
+
+Usage:
+    python -m src.baselines                 # validation metrics
+    python -m src.baselines --eval-test     # also test metrics (final run only)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
 import numpy as np
-import tensorflow as tf
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (accuracy_score, f1_score, precision_score,
-                             recall_score, roc_auc_score)
 from sklearn.preprocessing import StandardScaler
 
+from src.data_utils import ROOT, SEED, downsample, load_splits
+from src.metrics import evaluate_binary
 
-def evaluate_binary(y_true, prob, threshold=0.5):
-    """All binary metrics used in the project (PNEUMONIA = positive class 1)."""
-    y_true = np.asarray(y_true).astype(int)
-    prob = np.asarray(prob, dtype=float).ravel()
-    if not np.isfinite(prob).all():
-        raise ValueError('Predictions contain NaN/inf: the model probably diverged')
-    pred = (prob >= threshold).astype(int)
-    tp = int(((pred == 1) & (y_true == 1)).sum()); fn = int(((pred == 0) & (y_true == 1)).sum())
-    tn = int(((pred == 0) & (y_true == 0)).sum()); fp = int(((pred == 1) & (y_true == 0)).sum())
-    try:
-        auc = roc_auc_score(y_true, prob)
-    except ValueError:
-        auc = float('nan')
-    return {
-        'acc': accuracy_score(y_true, pred),
-        'recall_PNEUMONIA': recall_score(y_true, pred, pos_label=1, zero_division=0),
-        'recall_NORMAL': recall_score(y_true, pred, pos_label=0, zero_division=0),
-        'precision_PNEUMONIA': precision_score(y_true, pred, pos_label=1, zero_division=0),
-        'f1_PNEUMONIA': f1_score(y_true, pred, pos_label=1, zero_division=0),
-        'macro_f1': f1_score(y_true, pred, average='macro', zero_division=0),
-        'auc': auc, 'tn': tn, 'fp': fp, 'fn': fn, 'tp': tp,
-    }
+RESULTS = ROOT / "results"
 
 
-def downsample_flat(X, size=(64, 64), chunk=512):
-    """Resize images to `size` and flatten to vectors (chunked to save memory)."""
-    parts = [tf.image.resize(X[i:i + chunk], size).numpy().reshape(len(X[i:i + chunk]), -1)
-             for i in range(0, len(X), chunk)]
-    return np.concatenate(parts)
-
-
-def run_baselines(X_train, y_train, X_val, y_val, seed=42):
-    """Fit both baselines on TRAIN only and score them on VALIDATION.
-
-    1. Majority class (trivial).  2. Class-weighted logistic regression on 64x64
-    pixels with a StandardScaler fitted on the training set only.
-    Returns {name: {'prob': ..., 'metrics': ...}}.
-    """
+def majority_baseline(y_train, y_eval) -> dict:
+    """Predict the most frequent TRAIN class for every sample."""
     majority = int(np.bincount(y_train).argmax())
-    prob_major = np.full(len(y_val), float(majority))
+    prob = np.full(len(y_eval), float(majority))  # constant -> AUC undefined (nan)
+    return evaluate_binary(y_eval, prob)
 
-    scaler = StandardScaler().fit(downsample_flat(X_train))
-    clf = LogisticRegression(max_iter=2000, class_weight='balanced', random_state=seed)
-    clf.fit(scaler.transform(downsample_flat(X_train)), y_train)
-    prob_lr = clf.predict_proba(scaler.transform(downsample_flat(X_val)))[:, 1]
 
-    return {
-        'Majority class': {'prob': prob_major, 'metrics': evaluate_binary(y_val, prob_major), 'params': 0},
-        'LogReg balanced (64x64)': {'prob': prob_lr, 'metrics': evaluate_binary(y_val, prob_lr),
-                                    'params': int(clf.coef_.size + 1)},
-    }
+def _flat(X, factor):
+    return downsample(X, factor).reshape(len(X), -1) / 255.0
+
+
+def logistic_baseline(data, eval_sets, class_weight=None, C=1.0, seed=SEED):
+    """Logistic regression on 32x32 flattened pixels, StandardScaler fitted on train only."""
+    t0 = time.time()
+    scaler = StandardScaler().fit(_flat(data["X_train"], 4))
+    Xtr = scaler.transform(_flat(data["X_train"], 4))
+    clf = LogisticRegression(C=C, class_weight=class_weight, max_iter=2000, random_state=seed)
+    clf.fit(Xtr, data["y_train"])
+    out = {"train_time_s": time.time() - t0, "params": int(clf.coef_.size + 1)}
+    for name, (X, y) in eval_sets.items():
+        out[name] = evaluate_binary(y, clf.predict_proba(scaler.transform(_flat(X, 4)))[:, 1])
+    return out
+
+
+def mlp_baseline(data, eval_sets, units=64, epochs=30, batch=32, lr=1e-3, seed=SEED, balanced=False):
+    """Single-hidden-layer MLP (64x64 pixels -> Dense(units, relu) -> Dense(1, sigmoid))."""
+    import tensorflow as tf
+
+    tf.keras.utils.set_random_seed(seed)
+    Xtr = _flat(data["X_train"], 2).astype("float32")
+    Xva = _flat(data["X_val"], 2).astype("float32")
+    model = tf.keras.Sequential([
+        tf.keras.layers.Input(shape=(Xtr.shape[1],)),
+        tf.keras.layers.Dense(units, activation="relu"),
+        tf.keras.layers.Dense(1, activation="sigmoid"),
+    ])
+    model.compile(optimizer=tf.keras.optimizers.Adam(lr), loss="binary_crossentropy")
+    es = tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=5, restore_best_weights=True)
+    cw = None
+    if balanced:  # same class weighting as Model A, for a fair comparison
+        from sklearn.utils.class_weight import compute_class_weight
+        w = compute_class_weight("balanced", classes=np.array([0, 1]), y=data["y_train"])
+        cw = {0: float(w[0]), 1: float(w[1])}
+    t0 = time.time()
+    model.fit(Xtr, data["y_train"], validation_data=(Xva, data["y_val"]),
+              epochs=epochs, batch_size=batch, class_weight=cw, callbacks=[es], verbose=0)
+    out = {"train_time_s": time.time() - t0, "params": int(model.count_params())}
+    for name, (X, y) in eval_sets.items():
+        out[name] = evaluate_binary(y, model.predict(_flat(X, 2).astype("float32"), verbose=0).ravel())
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--eval-test", action="store_true", help="also evaluate on the TEST set (final run only)")
+    ap.add_argument("--skip-mlp", action="store_true", help="skip the Keras MLP baseline")
+    args = ap.parse_args()
+
+    d = load_splits()
+    eval_sets = {"val": (d["X_val"], d["y_val"])}
+    if args.eval_test:
+        eval_sets["test"] = (d["X_test"], d["y_test"])
+
+    results = {"majority_class": {n: majority_baseline(d["y_train"], y) for n, (_, y) in eval_sets.items()}}
+    results["logistic_regression"] = logistic_baseline(d, eval_sets)
+    results["logistic_regression_balanced"] = logistic_baseline(d, eval_sets, class_weight="balanced")
+    if not args.skip_mlp:
+        results["mlp_1hidden"] = mlp_baseline(d, eval_sets)
+        results["mlp_1hidden_balanced"] = mlp_baseline(d, eval_sets, balanced=True)
+
+    RESULTS.mkdir(exist_ok=True)
+    for name, res in results.items():
+        (RESULTS / f"baseline_{name}.json").write_text(json.dumps(res, indent=2))
+        for split in eval_sets:
+            m = res[split] if split in res else res
+            print(f"{name:32s} {split:4s} acc={m['accuracy']:.3f} recall(PNEU)={m['recall_pneumonia']:.3f} "
+                  f"recall(NORM)={m['recall_normal']:.3f} macroF1={m['macro_f1']:.3f} AUC={m['auc']:.3f}")
+
+
+if __name__ == "__main__":
+    main()
