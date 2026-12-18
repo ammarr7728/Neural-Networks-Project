@@ -1,0 +1,36 @@
+{
+  "train_time_s": 1.0558679103851318,
+  "params": 0,
+  "val": {
+    "threshold": 0.5,
+    "accuracy": 0.8565941101152369,
+    "macro_f1": 0.8187153894618164,
+    "auc": 0.9207920792079208,
+    "recall_pneumonia": 0.8860103626943006,
+    "precision_pneumonia": 0.9177101967799642,
+    "f1_pneumonia": 0.9015817223198594,
+    "recall_normal": 0.7722772277227723,
+    "precision_normal": 0.7027027027027027,
+    "f1_normal": 0.7358490566037735,
+    "tn": 156,
+    "fp": 46,
+    "fn": 66,
+    "tp": 513
+  },
+  "test": {
+    "threshold": 0.5,
+    "accuracy": 0.8044871794871795,
+    "macro_f1": 0.769875337049442,
+    "auc": 0.8959949594564979,
+    "recall_pneumonia": 0.9538461538461539,
+    "precision_pneumonia": 0.7815126050420168,
+    "f1_pneumonia": 0.859122401847575,
+    "recall_normal": 0.5555555555555556,
+    "precision_normal": 0.8783783783783784,
+    "f1_normal": 0.680628272251309,
+    "tn": 130,
+    "fp": 104,
+    "fn": 18,
+    "tp": 372
+  }
+}
