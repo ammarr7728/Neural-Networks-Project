@@ -134,6 +134,18 @@ for i in range(30):
 else:
     print("Cloudflare /content/cloudflare.log")
 ```
+
+### In Case it didn't work you can access the website directly through : 
+
+```bash
+from IPython.display import display, HTML
+
+display(HTML("""
+<a href="https://neural-networks-project-k5y36sluedzfrxftk2qz9c.streamlit.app/" target="_blank">
+Open Chest X-Ray App
+</a>
+"""))
+```
 ### Step 5: Test a Prediction
 
 1. Open the local URL printed in the terminal (normally `http://localhost:8501`).
