@@ -76,6 +76,13 @@ python -m pip install --upgrade pip
 python -m pip install -r streamlit_app/requirements.txt
 ```
 
+### Step 4: install clodflare
+
+```bash
+wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /content/cloudflared
+chmod +x /content/cloudflared
+```
+
 ### Step 4: Run the Application
 
 Run this command from the repository root:
