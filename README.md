@@ -189,9 +189,9 @@ The model is an academic prototype. Dataset limitations, domain shift, and incor
 ## 9. Team
 
 Developed by :
-Ammar mohamed
-Sondos Ahmed
-Abdelrahman Khalid
-Shada Shabaan
-Reem Walid
-Jana Hassan
+- Ammar mohamed
+- Sondos Ahmed
+- Abdelrahman Khalid
+- Shada Shabaan
+- Reem Walid
+- Jana Hassan
