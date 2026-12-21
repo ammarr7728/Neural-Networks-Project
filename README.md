@@ -81,15 +81,51 @@ python -m pip install -r streamlit_app/requirements.txt
 Run this command from the repository root:
 
 ```bash
-!python -m streamlit run streamlit_app/app.py > /content/streamlit.log 2>&1 &
-```
-```bash
-!wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /content/cloudflared
-!chmod +x /content/cloudflared
-```
+import os
+import time
+import subprocess
 
-```bash
-!/content/cloudflared tunnel --url http://127.0.0.1:8501
+os.chdir("/content/Neural-Networks-Project")
+
+
+subprocess.Popen(
+    ["python", "-m", "streamlit", "run", "streamlit_app/app.py"],
+    stdout=open("/content/streamlit.log", "w"),
+    stderr=subprocess.STDOUT
+)
+
+import requests
+
+for i in range(30):
+    try:
+        if requests.get("http://127.0.0.1:8501", timeout=2).status_code == 200:
+            break
+    except:
+        time.sleep(2)
+else:
+    print("Streamlit لم يبدأ. راجع /content/streamlit.log")
+    raise RuntimeError("Streamlit startup failed")
+
+subprocess.Popen(
+    ["/content/cloudflared", "tunnel", "--url", "http://127.0.0.1:8501"],
+    stdout=open("/content/cloudflare.log", "w"),
+    stderr=subprocess.STDOUT
+)
+
+for i in range(30):
+    time.sleep(2)
+    with open("/content/cloudflare.log", "r") as f:
+        log = f.read()
+
+    import re
+    urls = re.findall(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", log)
+
+    if urls:
+        print("Your public link:")
+        print(urls[-1])
+        break
+else:
+    print("Cloudflare /content/cloudflare.log")
 ```
 ### Step 5: Test a Prediction
 
