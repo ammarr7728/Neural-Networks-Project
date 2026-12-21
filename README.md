@@ -81,7 +81,8 @@ python -m pip install -r streamlit_app/requirements.txt
 Run this command from the repository root:
 
 ```bash
-python -m streamlit run streamlit_app/app.py
+!python -m streamlit run streamlit_app/app.py > /content/streamlit.log 2>&1 &
+!./cloudflared tunnel --url http://127.0.0.1:8501
 ```
 
 ### Step 5: Test a Prediction
