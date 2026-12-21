@@ -83,7 +83,7 @@ wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloud
 chmod +x /content/cloudflared
 ```
 
-### Step 4: Run the Application
+### Step 5: Run the Application
 
 Run this command from the repository root:
 
