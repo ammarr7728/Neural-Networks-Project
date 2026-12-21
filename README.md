@@ -82,9 +82,15 @@ Run this command from the repository root:
 
 ```bash
 !python -m streamlit run streamlit_app/app.py > /content/streamlit.log 2>&1 &
-!./cloudflared tunnel --url http://127.0.0.1:8501
+```
+```bash
+!wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /content/cloudflared
+!chmod +x /content/cloudflared
 ```
 
+```bash
+!/content/cloudflared tunnel --url http://127.0.0.1:8501
+```
 ### Step 5: Test a Prediction
 
 1. Open the local URL printed in the terminal (normally `http://localhost:8501`).
